@@ -1,0 +1,12 @@
+{
+  "name": "arpeggio-discord-api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "build": "wrangler deploy --dry-run --outdir dist"
+  },
+  "devDependencies": {
+    "wrangler": "4.172.1"
+  }
+}
