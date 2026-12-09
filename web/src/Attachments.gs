@@ -1,5 +1,3 @@
-const DRIVE_API = 'https://www.googleapis.com/drive/v3';
-const DRIVE_UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3';
 const DRIVE_FOLDER_PROPERTY = 'ILLUSTRATION_UPLOAD_FOLDER_ID';
 
 function parseAttachments_(input) {
@@ -39,7 +37,7 @@ function fileDescriptors_(files) {
 
 function reserveDriveFileIds_(count) {
   if (!count) return [];
-  const result = driveRequest_(DRIVE_API + '/files/generateIds?space=drive&count=' + count, {});
+  const result = Drive.Files.generateIds({space: 'drive', count});
   if (!Array.isArray(result.ids) || result.ids.length !== count) throw new Error('添付の保存準備に失敗しました。');
   return result.ids;
 }
@@ -49,47 +47,26 @@ function saveIllustrationFiles_(ids, files) {
   const parent = illustrationFolder_();
   return files.map(function (file, index) {
     const id = ids[index];
-    const boundary = 'illustration_' + Utilities.getUuid().replace(/-/g, '');
-    const metadata = JSON.stringify({id, name: file.name, parents: [parent]});
-    const header = '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' +
-      metadata + '\r\n--' + boundary + '\r\nContent-Type: ' + file.type + '\r\n\r\n';
-    const footer = '\r\n--' + boundary + '--\r\n';
-    const payload = Utilities.newBlob(header).getBytes().concat(file.bytes, Utilities.newBlob(footer).getBytes());
-    const result = driveRequest_(DRIVE_UPLOAD_API + '/files?uploadType=multipart&fields=id,webViewLink', {
-      method: 'post', contentType: 'multipart/related; boundary=' + boundary, payload
-    }, true) || driveRequest_(DRIVE_API + '/files/' + encodeURIComponent(id) + '?fields=id,webViewLink', {});
-    return result.webViewLink || 'https://drive.google.com/open?id=' + encodeURIComponent(result.id);
+    let saved;
+    try {
+      const blob = Utilities.newBlob(file.bytes, file.type, file.name);
+      saved = Drive.Files.create({id, name: file.name, parents: [parent]}, blob, {fields: 'id,webViewLink'});
+    } catch (uploadError) {
+      try {
+        saved = Drive.Files.get(id, {fields: 'id,webViewLink'});
+      } catch (lookupError) {
+        console.error('Illustration attachment upload failed');
+        throw new Error('添付ファイルを保存できませんでした。時間をおいて再試行してください。');
+      }
+    }
+    return saved.webViewLink || 'https://drive.google.com/open?id=' + encodeURIComponent(saved.id);
   });
 }
 
 function illustrationFolder_() {
   const existing = props_().getProperty(DRIVE_FOLDER_PROPERTY);
   if (existing) return existing;
-  const result = driveRequest_(DRIVE_API + '/files?fields=id', {
-    method: 'post', contentType: 'application/json',
-    payload: JSON.stringify({name: TITLE + ' 添付ファイル', mimeType: 'application/vnd.google-apps.folder'})
-  });
-  props_().setProperty(DRIVE_FOLDER_PROPERTY, result.id);
-  return result.id;
-}
-
-function driveRequest_(url, options, allowConflict) {
-  const response = UrlFetchApp.fetch(url, Object.assign({}, options, {
-    headers: {Authorization: 'Bearer ' + ScriptApp.getOAuthToken()},
-    muteHttpExceptions: true
-  }));
-  const status = response.getResponseCode();
-  if (status === 409 && allowConflict) return null;
-  if (status < 200 || status >= 300) {
-    console.error('Illustration storage: Drive API HTTP ' + status);
-    throw new Error('添付ファイルを保存できませんでした。主催者にお問い合わせください。');
-  }
-  return JSON.parse(response.getContentText());
-}
-
-function checkIllustrationStorage_() {
-  locked_(function () {
-    const id = illustrationFolder_();
-    driveRequest_(DRIVE_API + '/files/' + encodeURIComponent(id) + '?fields=id', {});
-  });
+  const folder = Drive.Files.create({name: TITLE + ' 添付ファイル', mimeType: 'application/vnd.google-apps.folder'});
+  props_().setProperty(DRIVE_FOLDER_PROPERTY, folder.id);
+  return folder.id;
 }

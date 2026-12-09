@@ -47,9 +47,12 @@ jobs:
           clasp=(./node_modules/.bin/clasp --auth "$credentials")
           "${clasp[@]}" list-deployments | grep -F -- "$DEPLOYMENT_ID"
           "${clasp[@]}" push --force
-          "${clasp[@]}" create-deployment --deploymentId "$DEPLOYMENT_ID" --description "GitHub ${GITHUB_SHA}"
+          "${clasp[@]}" update-deployment "$DEPLOYMENT_ID" --description "GitHub ${GITHUB_SHA}"
       - name: Verify published web app
-        run: curl --fail --silent --show-error --location --retry 3 --output /dev/null 'https://script.google.com/macros/s/AKfycbxbVqe12fvc_UmZUX3T4TfXwdg8-i7rf_Mf4vxmc1ZihNzWPd7mKi_uz2PpdiCVqZgU/exec'
+        run: |
+          page="$RUNNER_TEMP/form-web.html"
+          curl --fail --silent --show-error --location --retry 3 --output "$page" 'https://script.google.com/macros/s/AKfycbxbVqe12fvc_UmZUX3T4TfXwdg8-i7rf_Mf4vxmc1ZihNzWPd7mKi_uz2PpdiCVqZgU/exec'
+          grep -Fq '<title>HPイラスト募集</title>' "$page"
   discord-api:
     if: inputs.component == 'discord-api'
     needs: checks
