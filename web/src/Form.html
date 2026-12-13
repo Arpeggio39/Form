@@ -83,8 +83,7 @@ main:has(#loginPanel:not([hidden])) #error{order:2;margin-block:12px 0}
 <div>受付番号</div>
 <div id="number">
 </div>
-<p id="mailStatus">
-</p>
+<p>ありがとうございました</p>
 </section>
 <p id="error" role="alert" tabindex="-1">
 </p>
@@ -300,10 +299,6 @@ async function submitApplication(e) {
     const attachments = await Promise.all(files.map(encodeFile));
     const r = await rpc('submitEntry', session.session, session.csrf, ticket, {credit, attachments});
     el('number').textContent = r.receipt;
-    const emailMessage = r.mailStatus === '送信済み' ? '確認メールを送信しました。'
-      : '受付は完了しましたが、確認メールの送信は確認できませんでした。';
-    el('mailStatus').textContent = emailMessage +
-      (r.dmStatus === '送信済み' ? ' DiscordのBOTからも受付確認DMを送信しました。' : '');
     el('entryPanel').hidden = true;
     el('done').hidden = false;
     clearAttachments();

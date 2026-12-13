@@ -52,7 +52,7 @@ function submitEntry(token, csrf, id, data) {
 
 function finishEntry_(intake, index, saved, attachments) {
   if (!findEntry_(intake.sheet, 'H:H', saved.id)) {
-    const urls = saveIllustrationFiles_(saved.fileIds, attachments);
+    const urls = saveIllustrationFiles_(saved.fileIds, attachments, saved.credit);
     intake.sheet.appendRow([
       new Date(saved.timestamp), saved.userId, cell_(saved.username), cell_(saved.displayName),
       cell_(saved.credit), urls.join('\n'), "'" + saved.receipt, saved.id

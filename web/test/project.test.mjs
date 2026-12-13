@@ -167,3 +167,24 @@ test('receipt email is sent once whether Discord DM succeeds or fails', async ()
     assert.equal(dmCount, 1);
   }
 });
+
+test('Drive filenames use the credit and one-based attachment order', async () => {
+  const source = await readFile(new URL('../src/Attachments.gs', import.meta.url), 'utf8');
+  const stored = [];
+  const context = vm.createContext({
+    props_: () => ({ getProperty: () => 'folder' }),
+    Utilities: { newBlob: (_bytes, _type, name) => ({ name }) },
+    Drive: { Files: { create(metadata, blob) {
+      assert.equal(metadata.name, blob.name);
+      stored.push(metadata.name);
+      return { id: metadata.id };
+    } } },
+  });
+  vm.runInContext(source, context);
+  context.saveIllustrationFiles_(['a', 'b', 'c'], [
+    { name: 'original.PNG', type: 'image/png', bytes: [] },
+    { name: 'other.jpg', type: 'image/jpeg', bytes: [] },
+    { name: 'README', type: 'text/plain', bytes: [] },
+  ], '花/音');
+  assert.deepEqual(stored, ['花_音_1.PNG', '花_音_2.jpg', '花_音_3']);
+});
