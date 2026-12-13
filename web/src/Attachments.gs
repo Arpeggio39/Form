@@ -42,15 +42,22 @@ function reserveDriveFileIds_(count) {
   return result.ids;
 }
 
-function saveIllustrationFiles_(ids, files) {
+function illustrationFilename_(credit, originalName, index) {
+  const base = credit.replace(/[\\/:*?"<>|\u007f]/g, '_');
+  const extension = originalName.match(/[^.]([.][a-z0-9]{1,20})$/i);
+  return base + '_(' + (index + 1) + ')' + (extension ? extension[1] : '');
+}
+
+function saveIllustrationFiles_(ids, files, credit) {
   if (!files.length) return [];
   const parent = illustrationFolder_();
   return files.map(function (file, index) {
     const id = ids[index];
+    const name = illustrationFilename_(credit, file.name, index);
     let saved;
     try {
-      const blob = Utilities.newBlob(file.bytes, file.type, file.name);
-      saved = Drive.Files.create({id, name: file.name, parents: [parent]}, blob, {fields: 'id,webViewLink'});
+      const blob = Utilities.newBlob(file.bytes, file.type, name);
+      saved = Drive.Files.create({id, name, parents: [parent]}, blob, {fields: 'id,webViewLink'});
     } catch (uploadError) {
       try {
         saved = Drive.Files.get(id, {fields: 'id,webViewLink'});
