@@ -39,7 +39,7 @@ test('Apps Script files load together and render the browser script', async () =
   new vm.Script(script[1]);
 });
 
-test('Discord opens on the first click and attachments can be added and removed', async () => {
+test('Discord opens on the first click, attachments are editable and failed submissions can be retried', async () => {
   const form = await readFile(new URL('../src/Form.html', import.meta.url), 'utf8');
   const elements = new Map();
   const body = {};
