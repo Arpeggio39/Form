@@ -48,6 +48,7 @@ main:has(#loginPanel:not([hidden])) #error{order:2;margin-block:12px 0}
 <h1>HPイラスト募集</h1>
 <section id="loginPanel" aria-label="Discord連携">
 <p>送信するには、Discordアカウントを連携してください。</p>
+<p class="help">受付確認は、Discordの認証済みメールアドレスに送信します。</p>
 <button id="prepare" type="button" disabled>連携する</button>
 <a id="loginLink" class="login" target="_top" rel="noreferrer" hidden>連携する</a>
 </section>
@@ -300,9 +301,10 @@ async function submitApplication(e) {
     const attachments = await Promise.all(files.map(encodeFile));
     const r = await rpc('submitEntry', session.session, session.csrf, ticket, {credit, attachments});
     el('number').textContent = r.receipt;
-    el('mailStatus').textContent = r.dmStatus === '送信済み' ? 'DiscordのBOTから受付確認DMを送信しました。'
-      : r.mailStatus === '送信済み' ? '確認メールを送信しました。'
-      : '送信を受け付けました。通知の送信状況は確認できませんでした。';
+    const emailMessage = r.mailStatus === '送信済み' ? '確認メールを送信しました。'
+      : '受付は完了しましたが、確認メールの送信は確認できませんでした。';
+    el('mailStatus').textContent = emailMessage +
+      (r.dmStatus === '送信済み' ? ' DiscordのBOTからも受付確認DMを送信しました。' : '');
     el('entryPanel').hidden = true;
     el('done').hidden = false;
     clearAttachments();

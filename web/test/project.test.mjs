@@ -126,3 +126,44 @@ test('Discord opens on the first click, attachments are editable and failed subm
   assert.equal(document.activeElement, elements.get('error'));
   assert.equal(elements.get('send').disabled, false);
 });
+
+test('receipt email is sent once whether Discord DM succeeds or fails', async () => {
+  const source = await readFile(new URL('../src/Receipt.gs', import.meta.url), 'utf8');
+  for (const discordWorks of [true, false]) {
+    const row = ['request', '123', '01', '完了', '{}', 'recipient@example.com', '未送信', '', '', '未送信'];
+    const ledger = {
+      getRange(_rowNumber, column, _rows, columns) {
+        return {
+          getValues: () => [row.slice(column - 1, column - 1 + columns)],
+          setValue: value => { row[column - 1] = value; },
+          setValues: ([values]) => { row.splice(column - 1, values.length, ...values); },
+        };
+      },
+    };
+    let mailCount = 0;
+    let dmCount = 0;
+    const context = vm.createContext({
+      TITLE: 'HPイラスト募集',
+      MailApp: { sendEmail(message) {
+        assert.equal(message.to, 'recipient@example.com');
+        mailCount++;
+      } },
+      SpreadsheetApp: { flush() {} },
+      hash_: value => value,
+    });
+    vm.runInContext(source, context);
+    context.relayDm_ = () => {
+      dmCount++;
+      if (!discordWorks) throw new Error('DM relay HTTP 502 / Discord 403 / code 50007');
+      return { channelId: '123', messageId: '456' };
+    };
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const status = context.notifyReceipt_(ledger, 2);
+      assert.equal(status.mailStatus, '送信済み');
+      assert.equal(status.dmStatus, discordWorks ? '送信済み' : '送信不可');
+    }
+    assert.equal(mailCount, 1);
+    assert.equal(dmCount, 1);
+  }
+});

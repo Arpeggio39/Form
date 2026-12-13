@@ -1,28 +1,44 @@
 function mailReceipt_(ledger,index){
  const v=ledger.getRange(index,1,1,9).getValues()[0];if(!v[5])return '対象外';if(v[6]!=='未送信')return String(v[6]||'要確認');
  ledger.getRange(index,7).setValue('送信中');SpreadsheetApp.flush();
- try{ MailApp.sendEmail({to:String(v[5]),subject:TITLE+' 受付番号 '+String(v[2]),body: 'HPイラスト募集へのご応募を受け付けました。\n\n受付番号：'+String(v[2])});
+ try{ MailApp.sendEmail({to:String(v[5]),subject:TITLE+' 受付番号 '+String(v[2]),body: 'HPイラスト募集への送信を受け付けました。\n\n受付番号：'+String(v[2])});
  ledger.getRange(index,7,1,2).setValues([['送信済み',new Date()]]);SpreadsheetApp.flush();return '送信済み';
  }catch(e){ledger.getRange(index,7).setValue('送信失敗・要確認');ledger.getRange(index,9).setValue(String(e.message||e).slice(0,500));SpreadsheetApp.flush();return '送信失敗・要確認';}
 }
 
-function notifyReceipt_(ledger,index){
- const v=ledger.getRange(index,1,1,14).getValues()[0],status=String(v[9]||'');
- if(!status)return {dmStatus:'旧受付',mailStatus:String(v[6]||'対象外'),notificationChannel:'email'};
- if(status==='DM送信済み')return {dmStatus:'送信済み',mailStatus:String(v[6]||'対象外'),notificationChannel:'discord'};
- if(status==='メールへ切替')return {dmStatus:'送信不可',mailStatus:mailReceipt_(ledger,index),notificationChannel:'email'};
- if(status!=='未送信')return {dmStatus:'要確認',mailStatus:String(v[6]||'対象外'),notificationChannel:'unknown'};
- ledger.getRange(index,10).setValue('DM送信中');SpreadsheetApp.flush();
- try{
- const delivered=relayDm_(String(v[1]),TITLE+'\n\n応募を受け付けました。\n受付番号：'+String(v[2]),hash_(String(v[0])).slice(0,25));
- const channel={id:delivered.channelId},message={id:delivered.messageId};
- ledger.getRange(index,10,1,5).setValues([['DM送信済み',new Date(),"'"+channel.id,"'"+message.id,'']]);ledger.getRange(index,7).setValue('DM送信のため未送信');SpreadsheetApp.flush();
- return {dmStatus:'送信済み',mailStatus:'未送信',notificationChannel:'discord'};
- }catch(e){
- const safe=/^DM relay HTTP \d+( \/ Discord \d+)?( \/ code \d+)?$/.test(String(e.message))?String(e.message):'DM通知の通信または設定のエラー';
- ledger.getRange(index,10).setValue('メールへ切替');ledger.getRange(index,14).setValue(safe);SpreadsheetApp.flush();
- return {dmStatus:'送信不可',mailStatus:mailReceipt_(ledger,index),notificationChannel:'email'};
- }
+function notifyReceipt_(ledger, index) {
+  const row = ledger.getRange(index, 1, 1, 14).getValues()[0];
+  const mailStatus = mailReceipt_(ledger, index);
+  const dmStatus = sendReceiptDm_(ledger, index, row);
+  return {dmStatus, mailStatus};
+}
+
+function sendReceiptDm_(ledger, index, row) {
+  const status = String(row[9] || '');
+  if (!status) return '旧受付';
+  if (status === 'DM送信済み') return '送信済み';
+  if (status === 'DM送信不可' || status === 'メールへ切替') return '送信不可';
+  if (status !== '未送信') return '要確認';
+
+  ledger.getRange(index, 10).setValue('DM送信中');
+  SpreadsheetApp.flush();
+  try {
+    const content = TITLE + '\n\n送信を受け付けました。\n受付番号：' + String(row[2]);
+    const delivered = relayDm_(String(row[1]), content, hash_(String(row[0])).slice(0, 25));
+    ledger.getRange(index, 10, 1, 5).setValues([
+      ['DM送信済み', new Date(), "'" + delivered.channelId, "'" + delivered.messageId, '']
+    ]);
+    SpreadsheetApp.flush();
+    return '送信済み';
+  } catch (error) {
+    const message = String(error.message || error);
+    const safe = /^DM relay HTTP \d+( \/ Discord \d+)?( \/ code \d+)?$/.test(message)
+      ? message : 'DM通知の通信または設定のエラー';
+    ledger.getRange(index, 10).setValue('DM送信不可');
+    ledger.getRange(index, 14).setValue(safe);
+    SpreadsheetApp.flush();
+    return '送信不可';
+  }
 }
 
 function relayDm_(recipientId,content,nonce){
