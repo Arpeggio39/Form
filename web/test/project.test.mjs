@@ -186,5 +186,5 @@ test('Drive filenames use the credit and one-based attachment order', async () =
     { name: 'other.jpg', type: 'image/jpeg', bytes: [] },
     { name: 'README', type: 'text/plain', bytes: [] },
   ], '花/音');
-  assert.deepEqual(stored, ['花_音_(1).PNG', '花_音_(2).jpg', '花_音_(3)']);
+  assert.deepEqual(stored, ['花_音_1.PNG', '花_音_2.jpg', '花_音_3']);
 });

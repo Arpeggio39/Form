@@ -45,7 +45,7 @@ function reserveDriveFileIds_(count) {
 function illustrationFilename_(credit, originalName, index) {
   const base = credit.replace(/[\\/:*?"<>|\u007f]/g, '_');
   const extension = originalName.match(/[^.]([.][a-z0-9]{1,20})$/i);
-  return base + '_(' + (index + 1) + ')' + (extension ? extension[1] : '');
+  return base + '_' + (index + 1) + (extension ? extension[1] : '');
 }
 
 function saveIllustrationFiles_(ids, files, credit) {
