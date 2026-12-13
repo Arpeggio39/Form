@@ -33,8 +33,8 @@ input[type=file]{background:#fff}
 </div>
 <section id="loginPanel" aria-label="Discord連携">
 <p>応募するには、Discordアカウントを連携してください。</p>
-<button id="prepare" type="button">連携する</button>
-<a id="loginLink" class="login" target="_top" rel="noreferrer" hidden>Discordで認証する</a>
+<button id="prepare" type="button" disabled>連携する</button>
+<a id="loginLink" class="login" target="_top" rel="noreferrer" hidden>連携する</a>
 </section>
 <section id="entryPanel" hidden>
 <p id="identity">
@@ -73,14 +73,74 @@ function loading(text){el('loading').hidden=!text;el('loadingText').textContent=
 function error(e){el('error').textContent=e.message||String(e);el('error').focus();}
 function random(){const a=new Uint8Array(32);crypto.getRandomValues(a);return Array.from(a,x=>x.toString(16).padStart(2,'0')).join('');}
 async function digest(s){const a=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)));return btoa(String.fromCharCode(...a)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
-function loginReset(){loading('');el('entryPanel').hidden=true;el('loginPanel').hidden=false;el('prepare').hidden=false;el('prepare').disabled=false;el('loginLink').hidden=true;}
-async function prepareLogin(){el('prepare').disabled=true;el('error').textContent='';loading('Discordに接続中…');try{
- sessionStorage.setItem(AUTH_KEY,'{}');const verifier=random(),r=await rpc('beginLogin',await digest(verifier));sessionStorage.setItem(AUTH_KEY,JSON.stringify({state:r.state,verifier:verifier,expires:Date.now()+600000}));el('loginLink').href=r.url;el('loginLink').hidden=false;el('prepare').hidden=true;loading('');el('loginLink').focus();
- }catch(e){loginReset();error(e);}
+const LOGIN_REFRESH_MS = 9 * 60 * 1000;
+let loginReadyUntil = 0;
+let refreshTimer;
+
+function loginReset() {
+  loading('');
+  el('entryPanel').hidden = true;
+  el('loginPanel').hidden = false;
+  el('prepare').hidden = false;
+  el('prepare').disabled = false;
+  el('loginLink').hidden = true;
+  el('loginLink').removeAttribute('href');
 }
-el('loginLink').addEventListener('click',()=>{loading('Discordで認証中…');});
+
+async function prepareLogin() {
+  clearTimeout(refreshTimer);
+  loginReadyUntil = 0;
+  const button = el('prepare');
+  const link = el('loginLink');
+  const hadFocus = document.activeElement === button || document.activeElement === link;
+  button.textContent = '連携する';
+  button.hidden = false;
+  button.disabled = true;
+  link.hidden = true;
+  link.removeAttribute('href');
+  el('error').textContent = '';
+  loading('Discord連携を準備中…');
+  try {
+    const verifier = random();
+    const startedAt = Date.now();
+    const result = await rpc('beginLogin', await digest(verifier));
+    const expires = startedAt + 10 * 60 * 1000;
+    sessionStorage.setItem(AUTH_KEY, JSON.stringify({state: result.state, verifier, expires}));
+    loginReadyUntil = startedAt + LOGIN_REFRESH_MS;
+    link.href = result.url;
+    link.hidden = false;
+    button.hidden = true;
+    loading('');
+    if (hadFocus && document.activeElement === document.body) link.focus();
+    refreshTimer = setTimeout(() => {
+      if (!document.hidden) prepareLogin();
+    }, Math.max(0, loginReadyUntil - Date.now()));
+  } catch (e) {
+    loginReset();
+    button.textContent = 'もう一度試す';
+    error(e);
+  }
+}
+
+el('loginLink').addEventListener('click', event => {
+  if (Date.now() >= loginReadyUntil) {
+    event.preventDefault();
+    prepareLogin();
+    return;
+  }
+  clearTimeout(refreshTimer);
+  loading('Discordに移動中…');
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && !el('loginLink').hidden && Date.now() >= loginReadyUntil) prepareLogin();
+});
+
+window.addEventListener('pageshow', event => {
+  if (event.persisted && !el('loginLink').hidden) prepareLogin();
+});
 async function restoreLogin(){
- if(!RETURN_STATE&&!RETURN_ERROR)return;el('prepare').hidden=true;loading('Discord連携を確認中…');
+ if(!RETURN_STATE&&!RETURN_ERROR){await prepareLogin();return;}el('prepare').hidden=true;loading('Discord連携を確認中…');
  try{try{google.script.history.replace({}, {}, '');}catch(ignore){}
  const pending=JSON.parse(sessionStorage.getItem(AUTH_KEY)||'null');
  if(RETURN_ERROR)throw new Error(RETURN_ERROR);
@@ -88,7 +148,7 @@ async function restoreLogin(){
  const r=await rpc('finishLogin',pending.state,pending.verifier);if(r.pending)throw new Error('認証を確認できませんでした。再ログインしてください。');
  session=r;sessionStorage.removeItem(AUTH_KEY);ticket=(await rpc('getSubmission',session.session,session.csrf)).id;
  el('loginPanel').hidden=true;el('identity').textContent=r.user.displayName+'（@'+r.user.username+'）';loading('');el('entryPanel').hidden=false;el('credit').focus();
- }catch(e){try{sessionStorage.removeItem(AUTH_KEY);}catch(ignore){}loginReset();error(e);}
+ }catch(e){try{sessionStorage.removeItem(AUTH_KEY);}catch(ignore){}loginReset();el('prepare').textContent='もう一度試す';error(e);}
 }
 el('entry').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.isComposing)e.preventDefault();});
 function encodeFile(file) {
@@ -136,7 +196,7 @@ async function submitApplication(e) {
   }
 }
 async function logoutApplication(){
- loading('ログアウト中…');try{await rpc('logout',session.session,session.csrf);session=null;ticket=null;el('entry').reset();loginReset();el('prepare').focus();}catch(e){loading('');error(e);}
+ loading('ログアウト中…');try{await rpc('logout',session.session,session.csrf);session=null;ticket=null;el('entry').reset();loginReset();await prepareLogin();el('loginLink').focus();}catch(e){loading('');error(e);}
 }
 el('prepare').addEventListener('click',prepareLogin);
 el('entry').addEventListener('submit',submitApplication);
