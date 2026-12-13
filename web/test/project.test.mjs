@@ -38,3 +38,49 @@ test('Apps Script files load together and render the browser script', async () =
   assert.ok(script);
   new vm.Script(script[1]);
 });
+
+test('Discord is prepared on load and opens via the first click', async () => {
+  const form = await readFile(new URL('../src/Form.html', import.meta.url), 'utf8');
+  const elements = new Map();
+  const body = {};
+  const document = {
+    body,
+    activeElement: body,
+    addEventListener() {},
+    getElementById(id) {
+      if (!elements.has(id)) {
+        elements.set(id, {
+          addEventListener(event, handler) { this[event] = handler; },
+          focus() { document.activeElement = this; },
+          removeAttribute(name) { delete this[name]; },
+        });
+      }
+      return elements.get(id);
+    },
+  };
+  const storage = new Map();
+  const url = 'https://discord.com/oauth2/authorize?state=mock-state';
+  const context = vm.createContext({
+    document, window: { addEventListener() {} }, sessionStorage: storage,
+    crypto: globalThis.crypto, TextEncoder, btoa,
+    setTimeout() {}, clearTimeout() {},
+    google: { script: { run: {
+      withSuccessHandler(resolve) { return {
+        withFailureHandler() { return { beginLogin(challenge) {
+          assert.match(challenge, /^[A-Za-z0-9_-]{43}$/);
+          resolve({ state: 'mock-state', url });
+        } }; },
+      }; },
+    } } },
+  });
+  storage.setItem = storage.set.bind(storage);
+
+  assert.match(form, /<a id="loginLink"[^>]*target="_top"[^>]*>連携する<\/a>/);
+  await vm.runInContext(form.match(/<script>([\s\S]*?)<\/script>/)[1], context);
+  assert.equal(elements.get('prepare').hidden, true);
+  assert.equal(elements.get('loginLink').hidden, false);
+  assert.equal(elements.get('loginLink').href, url);
+  assert.equal(document.activeElement, body);
+  assert.equal(JSON.parse(storage.get('arpeggio.oauth.pending.v1')).state, 'mock-state');
+  elements.get('loginLink').click({ preventDefault: () => assert.fail('First click was blocked') });
+});
