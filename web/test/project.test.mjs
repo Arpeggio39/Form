@@ -45,6 +45,8 @@ test('Discord opens on the first click and attachments can be added and removed'
   const body = {};
   const makeElement = () => ({
     children: [],
+    showModal() { this.open = true; },
+    close() { this.open = false; },
     append(...children) {
       for (const child of children) child.parent = this;
       this.children.push(...children);
@@ -66,6 +68,7 @@ test('Discord opens on the first click and attachments can be added and removed'
     },
   };
   const storage = new Map();
+  let failSubmission;
   const url = 'https://discord.com/oauth2/authorize?state=mock-state';
   const context = vm.createContext({
     document, window: { addEventListener() {} }, sessionStorage: storage,
@@ -73,7 +76,7 @@ test('Discord opens on the first click and attachments can be added and removed'
     setTimeout() {}, clearTimeout() {},
     google: { script: { run: {
       withSuccessHandler(resolve) { return {
-        withFailureHandler() { return { beginLogin(challenge) {
+        withFailureHandler(reject) { return { submitEntry() { failSubmission = reject; }, beginLogin(challenge) {
           assert.match(challenge, /^[A-Za-z0-9_-]{43}$/);
           resolve({ state: 'mock-state', url });
         } }; },
@@ -111,4 +114,15 @@ test('Discord opens on the first click and attachments can be added and removed'
   assert.equal(tiles.children.length, 1);
   assert.match(elements.get('error').textContent, /合計10 MB/);
   assert.equal(vm.runInContext('selectedFiles[0].file', context), second);
+
+  vm.runInContext("clearAttachments(); session = { session: 'token', csrf: 'csrf' }; ticket = 'ticket';", context);
+  const submission = elements.get('entry').submit({ preventDefault() {} });
+  assert.equal(elements.get('loading').open, true);
+  assert.equal(elements.get('loadingTitle').textContent, '送信中…');
+  await new Promise(setImmediate);
+  failSubmission(new Error('再試行してください'));
+  await submission;
+  assert.equal(elements.get('loading').open, false);
+  assert.equal(document.activeElement, elements.get('error'));
+  assert.equal(elements.get('send').disabled, false);
 });
