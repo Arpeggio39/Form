@@ -39,22 +39,29 @@ test('Apps Script files load together and render the browser script', async () =
   new vm.Script(script[1]);
 });
 
-test('Discord is prepared on load and opens via the first click', async () => {
+test('Discord opens on the first click and attachments can be added and removed', async () => {
   const form = await readFile(new URL('../src/Form.html', import.meta.url), 'utf8');
   const elements = new Map();
   const body = {};
+  const makeElement = () => ({
+    children: [],
+    append(...children) {
+      for (const child of children) child.parent = this;
+      this.children.push(...children);
+    },
+    remove() { this.parent.children.splice(this.parent.children.indexOf(this), 1); },
+    addEventListener(event, handler) { this[event] = handler; },
+    focus() { document.activeElement = this; },
+    setAttribute(name, value) { this[name] = value; },
+    removeAttribute(name) { delete this[name]; },
+  });
   const document = {
     body,
     activeElement: body,
     addEventListener() {},
+    createElement: makeElement,
     getElementById(id) {
-      if (!elements.has(id)) {
-        elements.set(id, {
-          addEventListener(event, handler) { this[event] = handler; },
-          focus() { document.activeElement = this; },
-          removeAttribute(name) { delete this[name]; },
-        });
-      }
+      if (!elements.has(id)) elements.set(id, makeElement());
       return elements.get(id);
     },
   };
@@ -83,4 +90,25 @@ test('Discord is prepared on load and opens via the first click', async () => {
   assert.equal(document.activeElement, body);
   assert.equal(JSON.parse(storage.get('arpeggio.oauth.pending.v1')).state, 'mock-state');
   elements.get('loginLink').click({ preventDefault: () => assert.fail('First click was blocked') });
+
+  const input = elements.get('files');
+  const first = { name: 'first.txt', type: 'text/plain', size: 1 };
+  const second = { name: 'second.txt', type: 'text/plain', size: 2 };
+  input.files = [first];
+  input.change();
+  input.files = [second];
+  input.change();
+  const tiles = elements.get('fileTiles');
+  assert.equal(tiles.children.length, 2);
+  assert.equal(elements.get('fileCount').textContent, '選択済み 2 / 10');
+  tiles.children[0].children[2].click();
+  assert.equal(tiles.children.length, 1);
+  assert.equal(tiles.children[0].children[1].textContent, 'second.txt');
+  assert.equal(document.activeElement, tiles.children[0].children[2]);
+
+  input.files = [{ name: 'large.txt', type: 'text/plain', size: 10 * 1024 * 1024 }];
+  input.change();
+  assert.equal(tiles.children.length, 1);
+  assert.match(elements.get('error').textContent, /合計10 MB/);
+  assert.equal(vm.runInContext('selectedFiles[0].file', context), second);
 });

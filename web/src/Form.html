@@ -19,7 +19,23 @@ main:has(#loginPanel:not([hidden])) #error{order:2;margin-block:12px 0}
 .spinner{border-color:#d2d2d7;border-top-color:#0066cc}
 
 .help{margin:6px 0;color:#515154;font-size:.9rem}
-input[type=file]{background:#fff}
+#attachmentPicker{min-inline-size:0;margin:20px 0 0;padding:0;border:0}
+#attachmentPicker legend{padding:0}
+.attachment-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,110px),1fr));gap:10px;max-block-size:320px;overflow-y:auto;list-style:none;margin:8px 0 0;padding:5px}
+.attachment-grid li{min-inline-size:0}
+.attachment-grid .attachment-add{display:grid;place-content:center;justify-items:center;gap:3px;inline-size:100%;min-block-size:128px;padding:8px;border:1px dashed #687788;border-radius:14px;background:#fff;color:#0066cc;font-size:.83rem}
+.attachment-plus{font-size:2rem;line-height:1}
+.attachment-file{position:relative;display:grid;align-content:start;gap:6px;min-block-size:128px;overflow:hidden;border:1px solid #d2d2d7;border-radius:14px;background:#fff}
+.attachment-preview{display:grid;place-items:center;block-size:83px;background:#e8ebef;color:#424952;font-size:.8rem}
+.attachment-preview img{inline-size:100%;block-size:83px;object-fit:cover}
+.attachment-name{overflow:hidden;margin:0 8px 7px;font-size:.8rem;text-overflow:ellipsis;white-space:nowrap}
+.attachment-grid .attachment-remove{position:absolute;inset-block-start:3px;inset-inline-end:3px;inline-size:48px;min-block-size:48px;padding:0;border:1px solid #d2d2d7;border-radius:50%;background:#fff;color:#20252a}
+.attachment-trash{position:relative;inline-size:12px;block-size:13px;margin-block-start:4px;border:2px solid currentColor;border-block-start:0;border-radius:0 0 2px 2px}
+.attachment-trash::before,.attachment-trash::after{content:"";position:absolute;inset-inline:50% auto;translate:-50% 0;background:currentColor}
+.attachment-trash::before{inset-block-start:-3px;inline-size:15px;block-size:2px}
+.attachment-trash::after{inset-block-start:-6px;inline-size:6px;block-size:3px}
+.attachment-grid button:hover:not(:disabled){background:#eaf3ff}
+.attachment-grid button:focus-visible{outline-offset:-3px}
 </style>
 </head>
 <body>
@@ -43,9 +59,20 @@ input[type=file]{background:#fff}
 <label for="credit">クレジット（必須）</label>
 <input id="credit" name="credit" type="text" maxlength="200" required aria-describedby="creditHelp">
 <p id="creditHelp" class="help">HPに掲載する名前や表記を入力してください。</p>
-<label for="files">ファイル（任意・複数選択可）</label>
-<input id="files" name="files" type="file" multiple aria-describedby="fileHelp">
+<fieldset id="attachmentPicker">
+<legend>ファイル（任意・複数選択可）</legend>
 <p id="fileHelp" class="help">最大10ファイル、合計10 MBまで。</p>
+<input id="files" name="files" type="file" multiple hidden>
+<ul id="fileTiles" class="attachment-grid" aria-label="添付ファイル">
+  <li>
+    <button id="addFiles" class="attachment-add" type="button" aria-describedby="fileHelp">
+      <span class="attachment-plus" aria-hidden="true">+</span>
+      ファイルを追加
+    </button>
+  </li>
+</ul>
+<p id="fileCount" class="help" role="status">選択済み 0 / 10</p>
+</fieldset>
 <div class="actions">
 <button id="send" type="submit">応募する</button>
 <button id="logout" class="secondary" type="button">ログアウト</button>
@@ -151,6 +178,88 @@ async function restoreLogin(){
  }catch(e){try{sessionStorage.removeItem(AUTH_KEY);}catch(ignore){}loginReset();el('prepare').textContent='もう一度試す';error(e);}
 }
 el('entry').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.isComposing)e.preventDefault();});
+const MAX_FILES = 10;
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
+const selectedFiles = [];
+
+function updateFileCount() {
+  el('fileCount').textContent = '選択済み ' + selectedFiles.length + ' / ' + MAX_FILES;
+}
+
+function removeAttachment(attachment) {
+  const index = selectedFiles.indexOf(attachment);
+  selectedFiles.splice(index, 1);
+  attachment.tile.remove();
+  if (attachment.previewUrl) URL.revokeObjectURL(attachment.previewUrl);
+  updateFileCount();
+  const neighbor = selectedFiles[index] || selectedFiles[index - 1];
+  (neighbor ? neighbor.removeButton : el('addFiles')).focus();
+}
+
+function addAttachment(file) {
+  const tile = document.createElement('li');
+  tile.className = 'attachment-file';
+  const preview = document.createElement('div');
+  preview.className = 'attachment-preview';
+  let previewUrl;
+  if (/^image\/(?:avif|gif|jpeg|png|webp)$/.test(file.type)) {
+    previewUrl = URL.createObjectURL(file);
+    const image = document.createElement('img');
+    image.alt = '';
+    image.src = previewUrl;
+    preview.append(image);
+  } else {
+    preview.textContent = 'ファイル';
+  }
+
+  const name = document.createElement('p');
+  name.className = 'attachment-name';
+  name.textContent = file.name;
+  name.title = file.name;
+
+  const removeButton = document.createElement('button');
+  removeButton.type = 'button';
+  removeButton.className = 'attachment-remove';
+  removeButton.setAttribute('aria-label', file.name + ' を取り除く');
+  const trash = document.createElement('span');
+  trash.className = 'attachment-trash';
+  trash.setAttribute('aria-hidden', 'true');
+  removeButton.append(trash);
+
+  const attachment = {file, tile, previewUrl, removeButton};
+  removeButton.addEventListener('click', () => removeAttachment(attachment));
+  tile.append(preview, name, removeButton);
+  selectedFiles.push(attachment);
+  el('fileTiles').append(tile);
+}
+
+function collectAttachments() {
+  const input = el('files');
+  const files = Array.from(input.files);
+  input.value = '';
+  const allFiles = selectedFiles.map(attachment => attachment.file).concat(files);
+  const totalBytes = allFiles.reduce((sum, file) => sum + file.size, 0);
+  if (allFiles.length > MAX_FILES || totalBytes > MAX_FILE_BYTES) {
+    error(new Error('添付は最大10ファイル、合計10 MBまでです。'));
+    return;
+  }
+  el('error').textContent = '';
+  files.forEach(addAttachment);
+  updateFileCount();
+}
+
+function clearAttachments() {
+  for (const attachment of selectedFiles) {
+    attachment.tile.remove();
+    if (attachment.previewUrl) URL.revokeObjectURL(attachment.previewUrl);
+  }
+  selectedFiles.length = 0;
+  updateFileCount();
+}
+
+el('addFiles').addEventListener('click', () => el('files').click());
+el('files').addEventListener('change', collectAttachments);
+
 function encodeFile(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -166,13 +275,10 @@ function encodeFile(file) {
 async function submitApplication(e) {
   e.preventDefault();
   if (!session || !ticket || el('send').disabled) return;
-  const files = Array.from(el('files').files);
-  if (files.length > 10 || files.reduce((sum, file) => sum + file.size, 0) > 10 * 1024 * 1024) {
-    error(new Error('添付は最大10ファイル、合計10 MBまでです。'));
-    return;
-  }
+  const files = selectedFiles.map(attachment => attachment.file);
   const credit = el('credit').value;
   el('send').disabled = true;
+  el('attachmentPicker').disabled = true;
   el('logout').disabled = true;
   el('error').textContent = '';
   loading(files.length ? 'ファイルを読み込み中…' : '応募を送信中…');
@@ -186,17 +292,19 @@ async function submitApplication(e) {
       : '応募を受け付けました。通知の送信状況は確認できませんでした。';
     el('entryPanel').hidden = true;
     el('done').hidden = false;
+    clearAttachments();
     el('done').focus();
   } catch (e) {
     error(e);
     el('send').disabled = false;
     el('logout').disabled = false;
   } finally {
+    el('attachmentPicker').disabled = false;
     loading('');
   }
 }
 async function logoutApplication(){
- loading('ログアウト中…');try{await rpc('logout',session.session,session.csrf);session=null;ticket=null;el('entry').reset();loginReset();await prepareLogin();el('loginLink').focus();}catch(e){loading('');error(e);}
+ loading('ログアウト中…');try{await rpc('logout',session.session,session.csrf);session=null;ticket=null;el('entry').reset();clearAttachments();loginReset();await prepareLogin();el('loginLink').focus();}catch(e){loading('');error(e);}
 }
 el('prepare').addEventListener('click',prepareLogin);
 el('entry').addEventListener('submit',submitApplication);
