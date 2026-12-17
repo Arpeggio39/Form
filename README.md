@@ -5,7 +5,7 @@
 
 ## 検証と公開
 
-PRと `main` の変更で両方のテストとWorkerのビルドを実行します。本番反映はGitHub Actionsの **Deploy production** を `main` から実行し、対象を選択します。対象のデプロイが終わると公開URLを確認します。
+Node.js 26 で、PRと `main` の変更ごとに型検査、lint、テスト、ビルドを実行します。Apps Scriptは TypeScript を `dist/` へコンパイルしてから `clasp push` します。本番反映はGitHub Actionsの **Deploy production** を `main` から実行し、対象を選択します。対象のデプロイが終わると公開URLを確認します。
 
 | 対象 | GitHub Environment | Secret |
 | --- | --- | --- |
