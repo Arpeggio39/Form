@@ -16,15 +16,16 @@ jobs:
       run:
         working-directory: ${{ matrix.directory }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
           cache: npm
           cache-dependency-path: ${{ matrix.directory }}/package-lock.json
       - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
       - run: npm test
-      - if: matrix.directory == 'discord-api'
-        run: npm run build
+      - run: npm run build
