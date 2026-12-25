@@ -1,0 +1,227 @@
+<script>
+'use strict';
+const RETURN_STATE = '';
+const RETURN_ERROR = '';
+const el=id=>document.getElementById(id),AUTH_KEY='arpeggio.oauth.pending.v1';let session=null,ticket=null;
+function rpc(name,...args){return new Promise((resolve,reject)=>google.script.run.withSuccessHandler(resolve).withFailureHandler(reject)[name](...args));}
+function loading(text) {
+  const dialog = el('loading');
+  if (text) {
+    el('loadingTitle').textContent = text;
+    if (!dialog.open) dialog.showModal();
+  } else if (dialog.open) {
+    dialog.close();
+  }
+}
+
+el('loading').addEventListener('cancel', event => event.preventDefault());
+function error(e){el('error').textContent=e.message||String(e);el('error').focus();}
+function random(){const a=new Uint8Array(32);crypto.getRandomValues(a);return Array.from(a,x=>x.toString(16).padStart(2,'0')).join('');}
+async function digest(s){const a=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)));return btoa(String.fromCharCode(...a)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
+const LOGIN_REFRESH_MS = 9 * 60 * 1000;
+let loginReadyUntil = 0;
+let refreshTimer;
+
+function loginReset() {
+  loading('');
+  el('entryPanel').hidden = true;
+  el('loginPanel').hidden = false;
+  el('prepare').hidden = false;
+  el('prepare').disabled = false;
+  el('loginLink').hidden = true;
+  el('loginLink').removeAttribute('href');
+}
+
+async function prepareLogin() {
+  clearTimeout(refreshTimer);
+  loginReadyUntil = 0;
+  const button = el('prepare');
+  const link = el('loginLink');
+  const hadFocus = document.activeElement === button || document.activeElement === link;
+  button.textContent = '連携する';
+  button.hidden = false;
+  button.disabled = true;
+  link.hidden = true;
+  link.removeAttribute('href');
+  el('error').textContent = '';
+  loading('Discord連携を準備中…');
+  try {
+    const verifier = random();
+    const startedAt = Date.now();
+    const result = await rpc('beginLogin', await digest(verifier));
+    const expires = startedAt + 10 * 60 * 1000;
+    sessionStorage.setItem(AUTH_KEY, JSON.stringify({state: result.state, verifier, expires}));
+    loginReadyUntil = startedAt + LOGIN_REFRESH_MS;
+    link.href = result.url;
+    link.hidden = false;
+    button.hidden = true;
+    loading('');
+    if (hadFocus && document.activeElement === document.body) link.focus();
+    refreshTimer = setTimeout(() => {
+      if (!document.hidden) prepareLogin();
+    }, Math.max(0, loginReadyUntil - Date.now()));
+  } catch (e) {
+    loginReset();
+    button.textContent = 'もう一度試す';
+    error(e);
+  }
+}
+
+el('loginLink').addEventListener('click', event => {
+  if (Date.now() >= loginReadyUntil) {
+    event.preventDefault();
+    prepareLogin();
+    return;
+  }
+  clearTimeout(refreshTimer);
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && !el('loginLink').hidden && Date.now() >= loginReadyUntil) prepareLogin();
+});
+
+window.addEventListener('pageshow', event => {
+  if (event.persisted && !el('loginLink').hidden) prepareLogin();
+});
+async function restoreLogin(){
+ if(!RETURN_STATE&&!RETURN_ERROR){await prepareLogin();return;}el('prepare').hidden=true;loading('Discord連携を確認中…');
+ try{try{google.script.history.replace({}, {}, '');}catch(ignore){}
+ const pending=JSON.parse(sessionStorage.getItem(AUTH_KEY)||'null');
+ if(RETURN_ERROR)throw new Error(RETURN_ERROR);
+ if(!pending||pending.state!==RETURN_STATE||pending.expires<Date.now())throw new Error('ログインを開始したタブで、もう一度ログインしてください。');
+ const r=await rpc('finishLogin',pending.state,pending.verifier);if(r.pending)throw new Error('認証を確認できませんでした。再ログインしてください。');
+ session=r;sessionStorage.removeItem(AUTH_KEY);ticket=(await rpc('getSubmission',session.session,session.csrf)).id;
+ el('loginPanel').hidden=true;el('identity').textContent=r.user.displayName+'（@'+r.user.username+'）';loading('');el('entryPanel').hidden=false;el('credit').focus();
+ }catch(e){try{sessionStorage.removeItem(AUTH_KEY);}catch(ignore){}loginReset();el('prepare').textContent='もう一度試す';error(e);}
+}
+el('entry').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.isComposing)e.preventDefault();});
+const MAX_FILES = 10;
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
+const selectedFiles = [];
+
+function updateFileCount() {
+  el('fileCount').textContent = '選択済み ' + selectedFiles.length + ' / ' + MAX_FILES;
+}
+
+function removeAttachment(attachment) {
+  const index = selectedFiles.indexOf(attachment);
+  selectedFiles.splice(index, 1);
+  attachment.tile.remove();
+  if (attachment.previewUrl) URL.revokeObjectURL(attachment.previewUrl);
+  updateFileCount();
+  const neighbor = selectedFiles[index] || selectedFiles[index - 1];
+  (neighbor ? neighbor.removeButton : el('addFiles')).focus();
+}
+
+function addAttachment(file) {
+  const tile = document.createElement('li');
+  tile.className = 'attachment-file';
+  const preview = document.createElement('div');
+  preview.className = 'attachment-preview';
+  let previewUrl;
+  if (/^image\/(?:avif|gif|jpeg|png|webp)$/.test(file.type)) {
+    previewUrl = URL.createObjectURL(file);
+    const image = document.createElement('img');
+    image.alt = '';
+    image.src = previewUrl;
+    preview.append(image);
+  } else {
+    preview.textContent = 'ファイル';
+  }
+
+  const name = document.createElement('p');
+  name.className = 'attachment-name';
+  name.textContent = file.name;
+  name.title = file.name;
+
+  const removeButton = document.createElement('button');
+  removeButton.type = 'button';
+  removeButton.className = 'attachment-remove';
+  removeButton.setAttribute('aria-label', file.name + ' を取り除く');
+  const trash = document.createElement('span');
+  trash.className = 'attachment-trash';
+  trash.setAttribute('aria-hidden', 'true');
+  removeButton.append(trash);
+
+  const attachment = {file, tile, previewUrl, removeButton};
+  removeButton.addEventListener('click', () => removeAttachment(attachment));
+  tile.append(preview, name, removeButton);
+  selectedFiles.push(attachment);
+  el('fileTiles').append(tile);
+}
+
+function collectAttachments() {
+  const input = el('files');
+  const files = Array.from(input.files);
+  input.value = '';
+  const allFiles = selectedFiles.map(attachment => attachment.file).concat(files);
+  const totalBytes = allFiles.reduce((sum, file) => sum + file.size, 0);
+  if (allFiles.length > MAX_FILES || totalBytes > MAX_FILE_BYTES) {
+    error(new Error('添付は最大10ファイル、合計10 MBまでです。'));
+    return;
+  }
+  el('error').textContent = '';
+  files.forEach(addAttachment);
+  updateFileCount();
+}
+
+function clearAttachments() {
+  for (const attachment of selectedFiles) {
+    attachment.tile.remove();
+    if (attachment.previewUrl) URL.revokeObjectURL(attachment.previewUrl);
+  }
+  selectedFiles.length = 0;
+  updateFileCount();
+}
+
+el('addFiles').addEventListener('click', () => el('files').click());
+el('files').addEventListener('change', collectAttachments);
+
+function encodeFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve({
+      name: file.name,
+      type: file.type,
+      base64: reader.result.slice(reader.result.indexOf(',') + 1)
+    });
+    reader.onerror = () => reject(new Error('ファイルを読み込めませんでした。'));
+    reader.readAsDataURL(file);
+  });
+}
+async function submitApplication(e) {
+  e.preventDefault();
+  if (!session || !ticket || el('send').disabled) return;
+  const files = selectedFiles.map(attachment => attachment.file);
+  const credit = el('credit').value;
+  el('send').disabled = true;
+  el('attachmentPicker').disabled = true;
+  el('logout').disabled = true;
+  el('error').textContent = '';
+  loading('送信中…');
+  try {
+    const attachments = await Promise.all(files.map(encodeFile));
+    const r = await rpc('submitEntry', session.session, session.csrf, ticket, {credit, attachments});
+    el('number').textContent = r.receipt;
+    el('entryPanel').hidden = true;
+    el('done').hidden = false;
+    clearAttachments();
+    loading('');
+    el('done').focus();
+  } catch (e) {
+    loading('');
+    error(e);
+    el('send').disabled = false;
+    el('logout').disabled = false;
+  } finally {
+    el('attachmentPicker').disabled = false;
+  }
+}
+async function logoutApplication(){
+ loading('ログアウト中…');try{await rpc('logout',session.session,session.csrf);session=null;ticket=null;el('entry').reset();clearAttachments();loginReset();await prepareLogin();el('loginLink').focus();}catch(e){loading('');error(e);}
+}
+el('prepare').addEventListener('click',prepareLogin);
+el('entry').addEventListener('submit',submitApplication);
+el('logout').addEventListener('click',logoutApplication);
+restoreLogin();
+</script>
