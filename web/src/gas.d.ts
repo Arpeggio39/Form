@@ -53,6 +53,10 @@ interface HtmlOutput {
   getContent(): string;
 }
 
+interface HtmlTemplate {
+  evaluate(): HtmlOutput;
+}
+
 interface HttpResponse {
   getResponseCode(): number;
   getContentText(): string;
@@ -76,7 +80,12 @@ declare const CacheService: {
 
 declare const HtmlService: {
   createHtmlOutputFromFile(filename: string): HtmlOutput;
+  createTemplateFromFile(filename: string): HtmlTemplate;
   createHtmlOutput(html: string): HtmlOutput;
+};
+
+declare const ScriptApp: {
+  getService(): { getUrl(): string | null };
 };
 
 declare const MailApp: {

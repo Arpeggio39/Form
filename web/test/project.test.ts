@@ -20,26 +20,50 @@ async function loadServer(context: vm.Context, names?: readonly string[]): Promi
 }
 
 test("Apps Script files load together and render the browser script", async () => {
-  const form = await readServer("Form.html");
+  const directory = new URL("../src/", import.meta.url);
+  const pages = Object.fromEntries(await Promise.all(
+    (await readdir(directory)).filter((name) => name.endsWith(".html")).map(async (name) => [
+      name.replace(/\.html$/, ""),
+      await readFile(new URL(name, directory), "utf8"),
+    ]),
+  ));
   const context = vm.createContext({
     HtmlService: {
       createHtmlOutputFromFile(name: string) {
-        assert.equal(name, "Form");
-        return { getContent: () => form };
+        assert.ok(pages[name]);
+        return { getContent: () => pages[name] };
+      },
+      createTemplateFromFile(name: string) {
+        assert.ok(pages[name]);
+        return {
+          evaluate() {
+            const html = pages[name].replace(/<\?!=\s*include_\('([^']+)'\);\s*\?>/g, (_match: string, file: string) => {
+              assert.ok(pages[file]);
+              return pages[file];
+            });
+            return { getContent: () => html };
+          },
+        };
       },
       createHtmlOutput(html: string) {
         return {
-          setTitle(title: string) {
-            assert.equal(title, "HPイラスト募集");
-            return this;
-          },
-          addMetaTag() { return html; },
+          html,
+          setTitle() { return this; },
+          addMetaTag() { return this.html; },
         };
+      },
+    },
+    ScriptApp: {
+      getService() {
+        return { getUrl: () => "https://script.google.com/macros/s/example/exec" };
       },
     },
   });
   await loadServer(context);
-  const loaded = context as vm.Context & { doGet: () => string; submitEntry: unknown };
+  const loaded = context as vm.Context & {
+    doGet: (event?: { parameter?: Record<string, string> }) => string;
+    submitEntry: unknown;
+  };
   assert.equal(typeof loaded.doGet, "function");
   assert.equal(typeof loaded.submitEntry, "function");
   const html = loaded.doGet();
@@ -47,13 +71,27 @@ test("Apps Script files load together and render the browser script", async () =
   assert.match(html, /連携する/);
   assert.match(html, /クレジット/);
   assert.match(html, /type="file"[^>]*\bmultiple\b/);
+  assert.match(html, /view=privacy/);
+  assert.match(html, /view=terms/);
+  assert.doesNotMatch(html, /__APP_URL__/);
   const script = html.match(/<script>([\s\S]*?)<\/script>/);
   assert.ok(script);
   new vm.Script(script[1] ?? "");
+
+  const privacy = loaded.doGet({ parameter: { view: "privacy" } });
+  assert.match(privacy, /プライバシーポリシー/);
+  assert.match(privacy, /削除/);
+  assert.doesNotMatch(privacy, /__APP_URL__/);
+
+  const terms = loaded.doGet({ parameter: { view: "terms" } });
+  assert.match(terms, /利用規約/);
+  assert.match(terms, /view=privacy/);
+  assert.doesNotMatch(terms, /__APP_URL__/);
 });
 
 test("Discord opens on the first click, attachments are editable and failed submissions can be retried", async () => {
   const form = await readServer("Form.html");
+  const formScript = await readServer("FormScript.html");
   const elements = new Map<string, ReturnType<typeof makeElement>>();
   const body: { children?: unknown[] } = {};
   function makeElement() {
@@ -117,7 +155,7 @@ test("Discord opens on the first click, attachments are editable and failed subm
   storage.setItem = storage.set.bind(storage);
 
   assert.match(form, /<a id="loginLink"[^>]*target="_top"[^>]*>連携する<\/a>/);
-  const script = form.match(/<script>([\s\S]*?)<\/script>/);
+  const script = formScript.match(/<script>([\s\S]*?)<\/script>/);
   assert.ok(script?.[1]);
   await vm.runInContext(script[1], context);
   assert.equal(elements.get("prepare")?.hidden, true);

@@ -46,13 +46,33 @@ function write_(key: string, value: unknown, ttl: number): void {
   cache_().put(key, JSON.stringify(value), ttl);
 }
 
+function appUrl_(): string {
+  try {
+    return ScriptApp.getService().getUrl() || "";
+  } catch {
+    return "";
+  }
+}
+
+function include_(filename: string): string {
+  return HtmlService.createHtmlOutputFromFile(filename).getContent();
+}
+
+function renderPage_(file: string): string {
+  return HtmlService.createTemplateFromFile(file).evaluate().getContent()
+    .replaceAll("__APP_URL__", appUrl_());
+}
+
+function htmlPage_(file: string, title: string): HtmlOutput {
+  return HtmlService.createHtmlOutput(renderPage_(file)).setTitle(title)
+    .addMetaTag("viewport", "width=device-width, initial-scale=1");
+}
+
 function doGet(event?: { parameter?: Record<string, string> }): HtmlOutput {
   const params = (event && event.parameter) || {};
-  if (params.view === "privacy") {
-    return HtmlService.createHtmlOutputFromFile("Privacy").setTitle("個人情報の取り扱い")
-      .addMetaTag("viewport", "width=device-width, initial-scale=1");
-  }
-  let html = HtmlService.createHtmlOutputFromFile("Form").getContent();
+  if (params.view === "privacy") return htmlPage_("Privacy", "プライバシーポリシー | Arpeggio");
+  if (params.view === "terms") return htmlPage_("Terms", "利用規約 | Arpeggio");
+  let html = renderPage_("Form");
   if (params.code || params.error) {
     try {
       callback_(params);

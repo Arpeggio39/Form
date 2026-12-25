@@ -1,6 +1,7 @@
 # HPイラスト募集フォーム
 
-- `web/src/` は既存のGoogle Apps Scriptウェブアプリです。Discordアカウント連携、応募受付、添付のDrive保存、受付通知を含みます。
+- `web/src/` は既存のGoogle Apps Scriptウェブアプリです。Discordアカウント連携、応募受付、添付のDrive保存、受付通知を含みます。画面は `Form.html`、`FormStyles.html`、`FormScript.html` に分け、規約ページは `Privacy.html`、`Terms.html`、`LegalStyles.html` です。
+- 公開URLは既存デプロイのままです。フォームは `https://script.google.com/macros/s/AKfycbxbVqe12fvc_UmZUX3T4TfXwdg8-i7rf_Mf4vxmc1ZihNzWPd7mKi_uz2PpdiCVqZgU/exec`、プライバシーポリシーは同じURLの `?view=privacy`、利用規約は `?view=terms` です。Discord Developer Portal の Privacy Policy URL と Terms of Service URL にはこの2つを使います。
 - `discord-api/src/` はCloudflare WorkerのDiscord DM中継です。Apps Scriptの署名を検証し、BOTで受理通知を送ります。
 
 ## 検証と公開
